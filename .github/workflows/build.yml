@@ -69,28 +69,15 @@ jobs:
           import android.view.View
           import android.widget.*
           import java.util.Locale
-          class SkyView(c: Context) : View(c) {
+                    class SkyView(c: Context) : View(c) {
           private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-      override fun onDraw(cv: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = minOf(cx, cy) - 30f
-        p.style = Paint.Style.STROKE
-        p.color = Color.GREEN
-        p.strokeWidth = 2f
-        cv.drawCircle(cx, cy, r, p)
-        cv.drawCircle(cx, cy, r * 2 / 3, p)
-        cv.drawCircle(cx, cy, r / 3, p)
-        cv.drawLine(cx, cy - r, cx, cy + r, p)
-        cv.drawLine(cx - r, cy, cx + r, cy, p)
-        p.style = Paint.Style.FILL
-        p.textSize = 36f
-        cv.drawText("N", cx - 12f, cy - r + 40f, p)
-        cv.drawText("S", cx - 12f, cy + r - 15f, p)
-        cv.drawText("E", cx + r - 35f, cy + 12f, p)
-        cv.drawText("W", cx - r + 15f, cy + 12f, p)
-    }
-}
+          override fun onDraw(cv: Canvas) { val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy) - 30f
+          p.style = Paint.Style.STROKE; p.color = Color.GREEN; p.strokeWidth = 2f
+          cv.drawCircle(cx, cy, r, p); cv.drawCircle(cx, cy, r * 2 / 3, p); cv.drawCircle(cx, cy, r / 3, p)
+          cv.drawLine(cx, cy - r, cx, cy + r, p); cv.drawLine(cx - r, cy, cx + r, cy, p)
+          p.style = Paint.Style.FILL; p.textSize = 36f
+          cv.drawText("N", cx - 12f, cy - r + 40f, p); cv.drawText("S", cx - 12f, cy + r - 15f, p)
+          cv.drawText("E", cx + r - 35f, cy + 12f, p); cv.drawText("W", cx - r + 15f, cy + 12f, p) } }
           class MainActivity : Activity() {
               private lateinit var out: TextView
               private lateinit var freezeBtn: Button
