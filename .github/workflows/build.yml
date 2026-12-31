@@ -71,26 +71,7 @@ jobs:
           import java.util.Locale
           import kotlin.math.cos
           import kotlin.math.sin
-          class SkyView(c: Context) : View(c) {
-    var sats: List<FloatArray> = emptyList()
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onDraw(cv: Canvas) {
-    val cx = width / 2f; val cy = height / 2f; val rad = minOf(cx, cy) - 40f
-    p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.rgb(0, 120, 0)
-    for (k in 1..3) cv.drawCircle(cx, cy, rad * k / 3, p)
-    cv.drawLine(cx - rad, cy, cx + rad, cy, p); cv.drawLine(cx, cy - rad, cx, cy + rad, p)
-    p.style = Paint.Style.FILL; p.textSize = 34f; p.color = Color.GREEN
-    cv.drawText("N", cx - 12, cy - rad - 8, p); cv.drawText("S", cx - 12, cy + rad + 36, p)
-    cv.drawText("E", cx + rad + 8, cy + 12, p); cv.drawText("W", cx - rad - 36, cy + 12, p)
-    for (a in sats) {
-      val r = rad * (90f - a[1]) / 90f; val t = Math.toRadians(a[0].toDouble())
-      val x = cx + (r * sin(t)).toFloat(); val y = cy - (r * cos(t)).toFloat()
-      val tp = when (a[3].toInt()) { 1 -> Color.RED to "G"; 3 -> Color.GREEN to "R"; 5 -> Color.rgb(80, 160, 255) to "C"; 6 -> Color.rgb(255, 140, 0) to "E"; 4 -> Color.MAGENTA to "J"; 7 -> Color.CYAN to "I"; 2 -> Color.GRAY to "S"; else -> Color.WHITE to "?" }
-      p.color = tp.first; cv.drawCircle(x, y, 14f, p); p.textSize = 28f
-      cv.drawText(tp.second + a[2].toInt(), x + 16, y + 10, p)
-    }
-  }
-}
+          class SkyView(c: Context) : View(c) { var sats: List<FloatArray> = emptyList(); private val p = Paint(Paint.ANTI_ALIAS_FLAG); override fun onDraw(cv: Canvas) { val cx = width / 2f; val cy = height / 2f; val rad = minOf(cx, cy) - 40f; p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.rgb(0, 120, 0); for (k in 1..3) cv.drawCircle(cx, cy, rad * k / 3, p); cv.drawLine(cx - rad, cy, cx + rad, cy, p); cv.drawLine(cx, cy - rad, cx, cy + rad, p); p.style = Paint.Style.FILL; p.textSize = 34f; p.color = Color.GREEN; cv.drawText("N", cx - 12, cy - rad - 8, p); cv.drawText("S", cx - 12, cy + rad + 36, p); cv.drawText("E", cx + rad + 8, cy + 12, p); cv.drawText("W", cx - rad - 36, cy + 12, p); for (a in sats) { val r = rad * (90f - a[1]) / 90f; val t = Math.toRadians(a[0].toDouble()); val x = cx + (r * sin(t)).toFloat(); val y = cy - (r * cos(t)).toFloat(); val tp = when (a[3].toInt()) { 1 -> Color.RED to "G"; 3 -> Color.GREEN to "R"; 5 -> Color.rgb(80, 160, 255) to "C"; 6 -> Color.rgb(255, 140, 0) to "E"; 4 -> Color.MAGENTA to "J"; 7 -> Color.CYAN to "I"; 2 -> Color.GRAY to "S"; else -> Color.WHITE to "?" }; p.color = tp.first; cv.drawCircle(x, y, 14f, p); p.textSize = 28f; cv.drawText(tp.second + a[2].toInt(), x + 16, y + 10, p) } } }
           var skyRef: SkyView? = null
           class MainActivity : Activity() {
               private lateinit var out: TextView
