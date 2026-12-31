@@ -143,8 +143,8 @@ jobs:
                           "Speed: ${f(spd.toDouble(),1)} m/s\n" +
                           "------------------------------\n"
                       out.text = head + lines.joinToString("\n")
-                    skyRef?.let { v -> v.sats = (0 until s.satelliteCount).filter { s.getCn0DbHz(it) > 0 }.map { floatArrayOf(s.getAzimuthDegrees(it), s.getElevationDegrees(it), s.getSvid(it).toFloat()) }; v.invalidate() }
                     skyRef?.let { v -> v.sats = (0 until s.satelliteCount).filter { s.getCn0DbHz(it) > 0 }.map { floatArrayOf(s.getAzimuthDegrees(it), s.getElevationDegrees(it), s.getSvid(it).toFloat(), s.getConstellationType(it).toFloat()) }; v.invalidate() }
+                  }  
               }
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
