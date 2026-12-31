@@ -160,8 +160,8 @@ jobs:
                       textDirection = View.TEXT_DIRECTION_LTR
                   }
                                       root.addView(SkyView(this).also { skyRef = it }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700) })
-                  root.addView(ScrollView(this).apply { addView(out) })
-                  setContentView(root)
+                          root.addView(out)
+                          setContentView(ScrollView(this).apply { addView(root) })
                   if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
               }
               private fun hasPerm() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
