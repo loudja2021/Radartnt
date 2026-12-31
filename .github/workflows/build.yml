@@ -152,10 +152,7 @@ jobs:
                       layoutDirection = View.LAYOUT_DIRECTION_LTR
                       textDirection = View.TEXT_DIRECTION_LTR
                   }
-                  root.addView(SkyView(this).apply {
-    layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, 700)
-})
+                            root.addView(SkyView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700) })
                   root.addView(ScrollView(this).apply { addView(out) })
                   setContentView(root)
                   if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
