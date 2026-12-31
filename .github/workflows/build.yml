@@ -69,7 +69,8 @@ jobs:
           import android.view.View
           import android.widget.*
           import java.util.Locale
-                    class SkyView(c: Context) : View(c) {
+                              class SkyView(c: Context) : View(c) {
+          var sats: List<FloatArray> = emptyList()
           private val p = Paint(Paint.ANTI_ALIAS_FLAG)
           override fun onDraw(cv: Canvas) { val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy) - 30f
           p.style = Paint.Style.STROKE; p.color = Color.GREEN; p.strokeWidth = 2f
@@ -77,7 +78,12 @@ jobs:
           cv.drawLine(cx, cy - r, cx, cy + r, p); cv.drawLine(cx - r, cy, cx + r, cy, p)
           p.style = Paint.Style.FILL; p.textSize = 36f
           cv.drawText("N", cx - 12f, cy - r + 40f, p); cv.drawText("S", cx - 12f, cy + r - 15f, p)
-          cv.drawText("E", cx + r - 35f, cy + 12f, p); cv.drawText("W", cx - r + 15f, cy + 12f, p) } }
+          cv.drawText("E", cx + r - 35f, cy + 12f, p); cv.drawText("W", cx - r + 15f, cy + 12f, p)
+          p.color = Color.YELLOW; p.textSize = 30f
+          for (a in sats) { val rr = r * (90f - a[1]) / 90f; val rad = Math.toRadians(a[0].toDouble())
+          val x = cx + (rr * Math.sin(rad)).toFloat(); val y = cy - (rr * Math.cos(rad)).toFloat()
+          cv.drawCircle(x, y, 10f, p); cv.drawText(a[2].toInt().toString(), x + 14f, y + 10f, p) } } }
+          var skyRef: SkyView? = null
           class MainActivity : Activity() {
               private lateinit var out: TextView
               private lateinit var freezeBtn: Button
@@ -129,7 +135,8 @@ jobs:
                           "Speed: ${f(spd.toDouble(),1)} m/s\n" +
                           "------------------------------\n"
                       out.text = head + lines.joinToString("\n")
-                  }
+                    skyRef?.let { v -> v.sats = (0 until s.satelliteCount).filter { s.getCn0DbHz(it) > 0 }.map { floatArrayOf(s.getAzimuthDegrees(it), s.getElevationDegrees(it), s.getSvid(it).toFloat()) }; v.invalidate() }
+                 }
               }
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
@@ -152,7 +159,7 @@ jobs:
                       layoutDirection = View.LAYOUT_DIRECTION_LTR
                       textDirection = View.TEXT_DIRECTION_LTR
                   }
-                            root.addView(SkyView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700) })
+                                      root.addView(SkyView(this).also { skyRef = it }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700) })
                   root.addView(ScrollView(this).apply { addView(out) })
                   setContentView(root)
                   if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
