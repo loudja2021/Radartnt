@@ -35,7 +35,7 @@ jobs:
           android {
               namespace 'com.loudja2021.radartnt'
               compileSdk 34
-              defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0" }
+              defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 3; versionName "1.2" }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
               kotlinOptions { jvmTarget = '17' }
           }
@@ -64,12 +64,18 @@ jobs:
           import android.graphics.Color
           import android.location.*
           import android.os.Bundle
+          import android.view.View
           import android.widget.*
+          import java.util.Locale
           class MainActivity : Activity() {
               private lateinit var out: TextView
+              private lateinit var freezeBtn: Button
               private lateinit var lm: LocationManager
               private var lat = 0.0; private var lon = 0.0
               private var alt = 0.0; private var acc = 0f; private var spd = 0f
+              private var last = 0L
+              private var frozen = false
+              private fun f(v: Double, d: Int) = String.format(Locale.US, "%.${d}f", v)
               private val locListener = object : LocationListener {
                   override fun onLocationChanged(l: Location) {
                       lat = l.latitude; lon = l.longitude
@@ -80,23 +86,38 @@ jobs:
               }
               private val gnss = object : GnssStatus.Callback() {
                   override fun onSatelliteStatusChanged(s: GnssStatus) {
+                      if (frozen) return
+                      val now = System.currentTimeMillis()
+                      if (now - last < 3000) return
+                      last = now
                       var used = 0
-                      val sb = StringBuilder()
-                      sb.append("خط العرض: $lat\nخط الطول: $lon\n")
-                      sb.append("الارتفاع: $alt م\nالدقة: $acc م\nالسرعة: $spd م/ث\n\n")
+                      val lines = mutableListOf<String>()
                       for (i in 0 until s.satelliteCount) {
-                          if (s.usedInFix(i)) used++
+                          val isUsed = s.usedInFix(i)
+                          if (isUsed) used++
                           val name = when (s.getConstellationType(i)) {
-                              GnssStatus.CONSTELLATION_GPS -> "GPS"
-                              GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
-                              GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
-                              GnssStatus.CONSTELLATION_BEIDOU -> "BeiDou"
-                              GnssStatus.CONSTELLATION_QZSS -> "QZSS"
-                              else -> "آخر"
+                              GnssStatus.CONSTELLATION_GPS -> "GPS-USA"
+                              GnssStatus.CONSTELLATION_GLONASS -> "GLO-Russia"
+                              GnssStatus.CONSTELLATION_GALILEO -> "GAL-Europe"
+                              GnssStatus.CONSTELLATION_BEIDOU -> "BDS-China"
+                              GnssStatus.CONSTELLATION_QZSS -> "QZSS-Japan"
+                              GnssStatus.CONSTELLATION_IRNSS -> "IRNSS-India"
+                              else -> "OTH"
                           }
-                          sb.append("[$name] ${s.getSvid(i)} | ${s.getCn0DbHz(i)} dB-Hz | ارتفاع ${s.getElevationDegrees(i)}° | اتجاه ${s.getAzimuthDegrees(i)}° | مستعمل: ${if (s.usedInFix(i)) "نعم" else "لا"}\n")
+                          val freq = if (s.hasCarrierFrequencyHz(i))
+                              f(s.getCarrierFrequencyHz(i) / 1000000.0, 2) + " MHz"
+                          else "freq ?"
+                          val benefit = if (isUsed) "helps: position + time" else "seen only, not used"
+                          lines.add("$name ${s.getSvid(i)} | ${s.getCn0DbHz(i).toInt()} dB")
+                          lines.add("  El ${s.getElevationDegrees(i).toInt()} deg | Az ${s.getAzimuthDegrees(i).toInt()} deg | $freq")
+                          lines.add("  $benefit")
                       }
-                      out.text = "الأقمار المرئية: ${s.satelliteCount}\nالمستعملة: $used\n\n$sb"
+                      val head = "Visible: ${s.satelliteCount}   Used: $used\n" +
+                          "Lat: ${f(lat,6)}\nLon: ${f(lon,6)}\n" +
+                          "Alt: ${f(alt,0)} m   Acc: ${f(acc.toDouble(),1)} m\n" +
+                          "Speed: ${f(spd.toDouble(),1)} m/s\n" +
+                          "------------------------------\n"
+                      out.text = head + lines.joinToString("\n")
                   }
               }
               override fun onCreate(b: Bundle?) {
@@ -105,8 +126,21 @@ jobs:
                   val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(40,40,40,40) }
                   root.addView(TextView(this).apply { text = "الأقمار الصناعية"; textSize = 26f; setTextColor(Color.GREEN); gravity = android.view.Gravity.CENTER })
                   root.addView(Button(this).apply { text = "بدء المسح"; setOnClickListener { start() } })
+                  freezeBtn = Button(this).apply {
+                      text = "تجميد القراءة"
+                      setOnClickListener {
+                          frozen = !frozen
+                          text = if (frozen) "إلغاء التجميد" else "تجميد القراءة"
+                      }
+                  }
+                  root.addView(freezeBtn)
                   root.addView(Button(this).apply { text = "إيقاف"; setOnClickListener { stop() } })
-                  out = TextView(this).apply { text = "اضغط بدء المسح، واخرج لمكان مفتوح"; setTextColor(Color.GREEN); textSize = 14f }
+                  out = TextView(this).apply {
+                      text = "اضغط بدء المسح"
+                      setTextColor(Color.GREEN); textSize = 16f
+                      layoutDirection = View.LAYOUT_DIRECTION_LTR
+                      textDirection = View.TEXT_DIRECTION_LTR
+                  }
                   root.addView(ScrollView(this).apply { addView(out) })
                   setContentView(root)
                   if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
@@ -114,7 +148,10 @@ jobs:
               private fun hasPerm() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
               private fun start() {
                   if (!hasPerm()) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100); return }
-                  out.text = "جارٍ البحث عن الأقمار..."
+                  frozen = false
+                  freezeBtn.text = "تجميد القراءة"
+                  last = 0L
+                  out.text = "جارٍ البحث..."
                   lm.registerGnssStatusCallback(gnss, null)
                   lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener)
               }
