@@ -1,0 +1,141 @@
+name: Build Satellite APK
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/loudja2021/radartnt
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "Radartnt"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+          android {
+              namespace 'com.loudja2021.radartnt'
+              compileSdk 34
+              defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0" }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <application android:label="الأقمار الصناعية" android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/loudja2021/radartnt/MainActivity.kt <<'EOF'
+          package com.loudja2021.radartnt
+          import android.Manifest
+          import android.content.Context
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.location.*
+          import android.os.Bundle
+          import android.widget.*
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.app.ActivityCompat
+          import androidx.core.content.ContextCompat
+          class MainActivity : AppCompatActivity() {
+              private lateinit var out: TextView
+              private lateinit var lm: LocationManager
+              private var lat = 0.0; private var lon = 0.0
+              private var alt = 0.0; private var acc = 0f; private var spd = 0f
+              private val locListener = object : LocationListener {
+                  override fun onLocationChanged(l: Location) {
+                      lat = l.latitude; lon = l.longitude
+                      alt = if (l.hasAltitude()) l.altitude else 0.0
+                      acc = if (l.hasAccuracy()) l.accuracy else 0f
+                      spd = if (l.hasSpeed()) l.speed else 0f
+                  }
+              }
+              private val gnss = object : GnssStatus.Callback() {
+                  override fun onSatelliteStatusChanged(s: GnssStatus) {
+                      var used = 0
+                      val sb = StringBuilder()
+                      sb.append("خط العرض: $lat\nخط الطول: $lon\n")
+                      sb.append("الارتفاع: $alt م\nالدقة: $acc م\nالسرعة: $spd م/ث\n\n")
+                      for (i in 0 until s.satelliteCount) {
+                          if (s.usedInFix(i)) used++
+                          val name = when (s.getConstellationType(i)) {
+                              GnssStatus.CONSTELLATION_GPS -> "GPS"
+                              GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
+                              GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
+                              GnssStatus.CONSTELLATION_BEIDOU -> "BeiDou"
+                              GnssStatus.CONSTELLATION_QZSS -> "QZSS"
+                              else -> "آخر"
+                          }
+                          sb.append("[$name] ${s.getSvid(i)} | ${s.getCn0DbHz(i)} dB-Hz | ارتفاع ${s.getElevationDegrees(i)}° | اتجاه ${s.getAzimuthDegrees(i)}° | مستعمل: ${if (s.usedInFix(i)) "نعم" else "لا"}\n")
+                      }
+                      out.text = "الأقمار المرئية: ${s.satelliteCount}\nالمستعملة: $used\n\n$sb"
+                  }
+              }
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b)
+                  lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(40,40,40,40) }
+                  root.addView(TextView(this).apply { text = "الأقمار الصناعية"; textSize = 26f; setTextColor(Color.GREEN); gravity = android.view.Gravity.CENTER })
+                  root.addView(Button(this).apply { text = "بدء المسح"; setOnClickListener { start() } })
+                  root.addView(Button(this).apply { text = "إيقاف"; setOnClickListener { stop() } })
+                  out = TextView(this).apply { text = "اضغط بدء المسح، واخرج لمكان مفتوح"; setTextColor(Color.GREEN); textSize = 14f }
+                  root.addView(ScrollView(this).apply { addView(out) })
+                  setContentView(root)
+                  if (!hasPerm()) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
+              }
+              private fun hasPerm() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+              private fun start() {
+                  if (!hasPerm()) { ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100); return }
+                  out.text = "جارٍ البحث عن الأقمار..."
+                  lm.registerGnssStatusCallback(gnss, null)
+                  lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener)
+              }
+              private fun stop() {
+                  lm.unregisterGnssStatusCallback(gnss)
+                  lm.removeUpdates(locListener)
+                  out.text = "تم الإيقاف"
+              }
+              override fun onDestroy() { stop(); super.onDestroy() }
+          }
+          EOF
+      - name: Build
+        run: gradle assembleDebug
+      - name: Rename
+        run: |
+          mkdir -p output
+          cp app/build/outputs/apk/debug/app-debug.apk output/satellite-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: satellite-apk-${{ github.run_number }}
+          path: output/*.apk
