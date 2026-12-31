@@ -39,14 +39,13 @@ jobs:
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
               kotlinOptions { jvmTarget = '17' }
           }
-          dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
               <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-              <application android:label="الأقمار الصناعية" android:theme="@style/Theme.AppCompat.NoActionBar">
+              <application android:label="الأقمار الصناعية" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -59,16 +58,14 @@ jobs:
           cat > app/src/main/java/com/loudja2021/radartnt/MainActivity.kt <<'EOF'
           package com.loudja2021.radartnt
           import android.Manifest
+          import android.app.Activity
           import android.content.Context
           import android.content.pm.PackageManager
           import android.graphics.Color
           import android.location.*
           import android.os.Bundle
           import android.widget.*
-          import androidx.appcompat.app.AppCompatActivity
-          import androidx.core.app.ActivityCompat
-          import androidx.core.content.ContextCompat
-          class MainActivity : AppCompatActivity() {
+          class MainActivity : Activity() {
               private lateinit var out: TextView
               private lateinit var lm: LocationManager
               private var lat = 0.0; private var lon = 0.0
@@ -112,11 +109,11 @@ jobs:
                   out = TextView(this).apply { text = "اضغط بدء المسح، واخرج لمكان مفتوح"; setTextColor(Color.GREEN); textSize = 14f }
                   root.addView(ScrollView(this).apply { addView(out) })
                   setContentView(root)
-                  if (!hasPerm()) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
+                  if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
               }
-              private fun hasPerm() = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+              private fun hasPerm() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
               private fun start() {
-                  if (!hasPerm()) { ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100); return }
+                  if (!hasPerm()) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100); return }
                   out.text = "جارٍ البحث عن الأقمار..."
                   lm.registerGnssStatusCallback(gnss, null)
                   lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locListener)
