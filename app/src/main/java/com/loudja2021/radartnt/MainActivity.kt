@@ -2,10 +2,7 @@ package com.loudja2021.radartnt
 
 import android.Manifest
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.Sensor
@@ -31,7 +28,6 @@ import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 class MainActivity : Activity(), SensorEventListener {
 
@@ -56,11 +52,14 @@ class MainActivity : Activity(), SensorEventListener {
     private var pressure = 0f
     private var last = 0L
     private var frozen = false
-    private var sortSignal = false
-    private var usedOnly = false
-    private var recording = false
-    private val log = StringBuilder()
-    private val doppler = mutableMapOf<String, Double>()
+
+    private var sortMode = 0
+    private val sortNames = arrayOf("حسب الدولة", "حسب الإشارة", "حسب الارتفاع", "المستعمل أولا")
+    private var filterType = -1
+    private val filterNames = arrayOf("الكل", "أمريكي", "روسي", "أوروبي", "صيني", "أخرى")
+    private var filterIndex = 0
+
+    private val measSignals = mutableMapOf<String, Double>()
 
     private fun f(v: Double, d: Int) = String.format(Locale.US, "%.${d}f", v)
 
@@ -96,9 +95,23 @@ class MainActivity : Activity(), SensorEventListener {
 
     private val measCallback = object : GnssMeasurementsEvent.Callback() {
         override fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) {
+            measSignals.clear()
             for (m in event.measurements) {
-                doppler["${m.constellationType}-${m.svid}"] = m.pseudorangeRateMetersPerSecond
+                if (m.cn0DbHz > 0) {
+                    measSignals["${m.constellationType}-${m.svid}"] = m.cn0DbHz
+                }
             }
+        }
+    }
+
+    private fun passFilter(type: Int): Boolean {
+        return when (filterType) {
+            -1 -> true
+            99 -> type != GnssStatus.CONSTELLATION_GPS &&
+                type != GnssStatus.CONSTELLATION_GLONASS &&
+                type != GnssStatus.CONSTELLATION_GALILEO &&
+                type != GnssStatus.CONSTELLATION_BEIDOU
+            else -> type == filterType
         }
     }
 
@@ -109,70 +122,80 @@ class MainActivity : Activity(), SensorEventListener {
             if (now - last < 3000) return
             last = now
 
-            var valid = (0 until s.satelliteCount).filter { s.getElevationDegrees(it) > 0f }
+            // غير اللي الهاتف يستقبل إشارتهم فعلا
+            val received = (0 until s.satelliteCount)
+                .filter { s.getCn0DbHz(it) > 0f }
             var used = 0
             val counts = mutableMapOf<Int, Int>()
             val usedCounts = mutableMapOf<Int, Int>()
-            for (i in valid) {
+            val statusKeys = mutableSetOf<String>()
+            for (i in received) {
                 val type = s.getConstellationType(i)
+                statusKeys.add("$type-${s.getSvid(i)}")
                 counts[type] = (counts[type] ?: 0) + 1
                 if (s.usedInFix(i)) {
                     used++
                     usedCounts[type] = (usedCounts[type] ?: 0) + 1
                 }
             }
-            val cn0s = valid.map { s.getCn0DbHz(it) }.filter { it > 0 }
+            val extraKeys = measSignals.keys.filter { it !in statusKeys }
+
+            val cn0s = received.map { s.getCn0DbHz(it) }
             val avgCn0 = if (cn0s.isEmpty()) 0f else cn0s.average().toFloat()
             val maxCn0 = cn0s.maxOrNull() ?: 0f
 
-            if (usedOnly) valid = valid.filter { s.usedInFix(it) }
-            if (sortSignal) valid = valid.sortedByDescending { s.getCn0DbHz(it) }
+            var shown = received.filter { passFilter(s.getConstellationType(it)) }
+            shown = when (sortMode) {
+                1 -> shown.sortedByDescending { s.getCn0DbHz(it) }
+                2 -> shown.sortedByDescending { s.getElevationDegrees(it) }
+                3 -> shown.sortedWith(
+                    compareByDescending<Int> { s.usedInFix(it) }
+                        .thenByDescending { s.getCn0DbHz(it) }
+                )
+                else -> shown.sortedWith(
+                    compareBy<Int> { s.getConstellationType(it) }
+                        .thenBy { s.getSvid(it) }
+                )
+            }
 
             val jsItems = mutableListOf<String>()
             listBox.removeAllViews()
+            var lastGroup = -999
 
-            for (i in valid) {
+            for (i in shown) {
                 val type = s.getConstellationType(i)
                 val isUsed = s.usedInFix(i)
+                val el = s.getElevationDegrees(i)
                 val short = SatInfo.short(type, s.getSvid(i))
-                val freq = if (s.hasCarrierFrequencyHz(i))
-                    f(s.getCarrierFrequencyHz(i) / 1000000.0, 2) else "؟"
-                val band = if (s.hasCarrierFrequencyHz(i))
-                    SatInfo.band(s.getCarrierFrequencyHz(i) / 1000000.0) else "؟"
-                val base = if (Build.VERSION.SDK_INT >= 30 && s.hasBasebandCn0DbHz(i))
-                    " | القاعدة: ${s.getBasebandCn0DbHz(i).toInt()}" else ""
-                val rate = doppler["$type-${s.getSvid(i)}"]
-                val speedTxt = if (rate != null) {
-                    val dir = if (rate > 0) "يبتعد" else "يقترب"
-                    "\nسرعته: $dir ${f(abs(rate) / 1000.0, 2)} كم/ثانية"
-                } else ""
-                val benefit = if (isUsed) "يساعد في الموقع والوقت" else "ظاهر فقط، غير مستعمل"
 
-                var subTxt = "نقطة إسقاطه: في انتظار موقعك"
-                var slantKm = 0.0
-                if (lat != 0.0 || lon != 0.0) {
+                if (sortMode == 0 && type != lastGroup) {
+                    lastGroup = type
+                    listBox.addView(TextView(this@MainActivity).apply {
+                        text = "=== ${if (type == 0) "مجهول" else SatInfo.name(type)} : ${counts[type] ?: 0} ==="
+                        setTextColor(Color.YELLOW)
+                        textSize = 17f
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        textDirection = View.TEXT_DIRECTION_RTL
+                        setPadding(0, 16, 0, 4)
+                    })
+                }
+
+                if ((lat != 0.0 || lon != 0.0) && el > 0f) {
                     val sub = Geo.subPoint(
-                        lat, lon,
-                        s.getElevationDegrees(i),
+                        lat, lon, el,
                         s.getAzimuthDegrees(i),
                         SatInfo.altitudeKm(type)
                     )
-                    slantKm = sub.slantKm
-                    subTxt = "نقطة إسقاطه: ${f(sub.lat, 3)} ، ${f(sub.lon, 3)}\n" +
-                        "بعيدة عليك: ${sub.groundKm.toInt()} كم"
                     jsItems.add(
                         "[${f(sub.lat, 5)},${f(sub.lon, 5)}," +
                             "'${SatInfo.colorHex(type)}','$short']"
                     )
                 }
 
-                val txt = "${SatInfo.name(type)} رقم ${s.getSvid(i)} | الإشارة: " +
-                    "${s.getCn0DbHz(i).toInt()} (${SatInfo.quality(s.getCn0DbHz(i))})$base\n" +
-                    "الارتفاع: ${s.getElevationDegrees(i).toInt()} درجة | الاتجاه: " +
-                    "${s.getAzimuthDegrees(i).toInt()} (${SatInfo.dirName(s.getAzimuthDegrees(i))})\n" +
-                    "التردد: $freq MHz | النطاق: $band\n" +
-                    "المدار: ${SatInfo.altitudeKm(type).toInt()} كم | بعده عليك: ${slantKm.toInt()} كم$speedTxt\n" +
-                    "$benefit\n" + subTxt + "\n"
+                val txt = "${if (type == 0) "مجهول" else SatInfo.name(type)} رقم ${s.getSvid(i)}\n" +
+                    "الإشارة: ${s.getCn0DbHz(i).toInt()} (${SatInfo.quality(s.getCn0DbHz(i))})\n" +
+                    "الارتفاع: ${el.toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} (${SatInfo.dirName(s.getAzimuthDegrees(i))})\n" +
+                    if (isUsed) "مستعمل في الموقع\n" else "غير مستعمل\n"
 
                 listBox.addView(TextView(this@MainActivity).apply {
                     text = txt
@@ -188,6 +211,34 @@ class MainActivity : Activity(), SensorEventListener {
                 })
             }
 
+            val shownExtra = extraKeys.filter {
+                passFilter(it.substringBefore("-").toIntOrNull() ?: 0)
+            }
+            if (shownExtra.isNotEmpty()) {
+                listBox.addView(TextView(this@MainActivity).apply {
+                    text = "=== إشارات قياس فقط : ${shownExtra.size} ==="
+                    setTextColor(Color.YELLOW)
+                    textSize = 17f
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    textDirection = View.TEXT_DIRECTION_RTL
+                    setPadding(0, 16, 0, 4)
+                })
+                for (key in shownExtra.sorted()) {
+                    val type = key.substringBefore("-").toIntOrNull() ?: 0
+                    val svid = key.substringAfter("-").toIntOrNull() ?: 0
+                    listBox.addView(TextView(this@MainActivity).apply {
+                        text = "${if (type == 0) "مجهول" else SatInfo.name(type)} رقم $svid\n" +
+                            "الإشارة: ${(measSignals[key] ?: 0.0).toInt()}\n" +
+                            "الارتفاع والاتجاه: مجهولان\n"
+                        setTextColor(Color.rgb(255, 165, 0))
+                        textSize = 15f
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        textDirection = View.TEXT_DIRECTION_RTL
+                        setPadding(0, 10, 0, 10)
+                    })
+                }
+            }
+
             fun cnt(t: Int, label: String) =
                 "$label: ${counts[t] ?: 0} (مستعمل ${usedCounts[t] ?: 0})"
 
@@ -196,21 +247,20 @@ class MainActivity : Activity(), SensorEventListener {
             val qb = if (lat != 0.0 || lon != 0.0) Geo.qibla(lat, lon) else 0.0 to 0.0
             sky.qiblaAz = qb.first.toFloat()
             val sun = if (lat != 0.0 || lon != 0.0) Geo.sunTimes(lat, lon) else "؟" to "؟"
+            val otherCount = counts.entries
+                .filter {
+                    it.key != GnssStatus.CONSTELLATION_GPS &&
+                        it.key != GnssStatus.CONSTELLATION_GLONASS &&
+                        it.key != GnssStatus.CONSTELLATION_GALILEO &&
+                        it.key != GnssStatus.CONSTELLATION_BEIDOU
+                }.sumOf { it.value }
 
-            val prefs = getSharedPreferences("place", MODE_PRIVATE)
-            val savedLat = prefs.getFloat("lat", 0f).toDouble()
-            val savedLon = prefs.getFloat("lon", 0f).toDouble()
-            val savedTxt = if ((savedLat != 0.0 || savedLon != 0.0) && (lat != 0.0 || lon != 0.0)) {
-                val d = Geo.distanceKm(lat, lon, savedLat, savedLon)
-                val b = Geo.bearingDeg(lat, lon, savedLat, savedLon)
-                "\nالمكان المحفوظ: ${f(d, 2)} كم | اتجاهه: ${b.toInt()} درجة (${SatInfo.dirName(b.toFloat())})"
-            } else ""
-
-            out.text = "الأقمار الظاهرة: ${counts.values.sum()}   المستعملة: $used\n" +
+            out.text = "الإشارات المستقبلة: ${received.size + extraKeys.size}   المستعملة: $used   قياس فقط: ${extraKeys.size}\n" +
                 cnt(GnssStatus.CONSTELLATION_GPS, "الأمريكي GPS") + "\n" +
                 cnt(GnssStatus.CONSTELLATION_GLONASS, "الروسي GLONASS") + "\n" +
                 cnt(GnssStatus.CONSTELLATION_GALILEO, "الأوروبي Galileo") + "\n" +
                 cnt(GnssStatus.CONSTELLATION_BEIDOU, "الصيني BeiDou") + "\n" +
+                "أخرى ومجهولة: $otherCount\n" +
                 "متوسط الإشارة: ${f(avgCn0.toDouble(), 1)} | أقوى إشارة: ${maxCn0.toInt()}\n" +
                 "خط العرض: ${f(lat, 6)}\nخط الطول: ${f(lon, 6)}\n" +
                 "بالدرجات والدقائق: ${Geo.dms(lat, lon)}\n" +
@@ -220,12 +270,8 @@ class MainActivity : Activity(), SensorEventListener {
                 "اتجاه الحركة: ${bearing.toInt()} درجة (${SatInfo.dirName(bearing)}) | البوصلة: ${heading.toInt()} درجة (${SatInfo.dirName(heading)})\n" +
                 "القبلة: ${qb.first.toInt()} درجة (${SatInfo.dirName(qb.first.toFloat())}) | المسافة لمكة: ${qb.second.toInt()} كم\n" +
                 "الشروق: ${sun.first} | الغروب: ${sun.second}\n" +
-                "الضغط الجوي: ${if (pressure > 0) f(pressure.toDouble(), 1) + " hPa" else "غير متوفر"} | وقت الموقع: $timeTxt" +
-                savedTxt + "\n------------------------------"
-
-            if (recording) {
-                log.append("$timeTxt,${f(lat, 6)},${f(lon, 6)},$used,${f(avgCn0.toDouble(), 1)}\n")
-            }
+                "الضغط الجوي: ${if (pressure > 0) f(pressure.toDouble(), 1) + " hPa" else "غير متوفر"} | وقت الموقع: $timeTxt\n" +
+                "------------------------------"
 
             if (pageReady && (lat != 0.0 || lon != 0.0)) {
                 val js = "setSats([" + jsItems.joinToString(",") + "]," +
@@ -233,10 +279,10 @@ class MainActivity : Activity(), SensorEventListener {
                 web.evaluateJavascript(js, null)
             }
 
-            sky.sats = valid.filter { s.getCn0DbHz(it) > 0 }.map {
+            sky.sats = shown.map {
                 floatArrayOf(
                     s.getAzimuthDegrees(it),
-                    s.getElevationDegrees(it),
+                    maxOf(s.getElevationDegrees(it), 0f),
                     s.getSvid(it).toFloat(),
                     s.getConstellationType(it).toFloat(),
                     s.getCn0DbHz(it),
@@ -247,11 +293,16 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
 
-    private fun addBtn(root: LinearLayout, label: String, action: (Button) -> Unit) {
-        root.addView(Button(this).apply {
-            text = label
-            setOnClickListener { action(this) }
-        })
+    private fun btnRow(root: LinearLayout, a: Pair<String, (Button) -> Unit>, b: Pair<String, (Button) -> Unit>) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (item in listOf(a, b)) {
+            row.addView(Button(this).apply {
+                text = item.first
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { item.second(this) }
+            })
+        }
+        root.addView(row)
     }
 
     override fun onCreate(b: Bundle?) {
@@ -279,7 +330,10 @@ class MainActivity : Activity(), SensorEventListener {
             gravity = android.view.Gravity.CENTER
         })
 
-        addBtn(root, "بدء المسح") { start() }
+        btnRow(root,
+            "بدء المسح" to { start() },
+            "إيقاف" to { stop() }
+        )
         freezeBtn = Button(this).apply {
             text = "تجميد القراءة"
             setOnClickListener {
@@ -288,63 +342,34 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         root.addView(freezeBtn)
-        addBtn(root, "ترتيب حسب قوة الإشارة") {
-            sortSignal = !sortSignal
-            it.text = if (sortSignal) "الترتيب: حسب القوة" else "ترتيب حسب قوة الإشارة"
-        }
-        addBtn(root, "المستعملة فقط") {
-            usedOnly = !usedOnly
-            it.text = if (usedOnly) "إظهار الكل" else "المستعملة فقط"
-        }
-        addBtn(root, "إخفاء خطوط الخريطة") {
-            if (pageReady) web.evaluateJavascript("toggleLines()", null)
-        }
-        addBtn(root, "تبديل نوع الخريطة") {
-            if (pageReady) web.evaluateJavascript("toggleBase()", null)
-        }
-        addBtn(root, "توسيط الخريطة عليّ") {
-            if (pageReady) web.evaluateJavascript("centerMe()", null)
-        }
-        addBtn(root, "مسح مسارات الأقمار") {
-            if (pageReady) web.evaluateJavascript("clearTrails()", null)
-        }
-        addBtn(root, "تدوير خريطة السماء مع البوصلة") {
-            sky.rotateWithCompass = !sky.rotateWithCompass
-            sky.invalidate()
-            it.text = if (sky.rotateWithCompass) "إيقاف تدوير خريطة السماء" else "تدوير خريطة السماء مع البوصلة"
-        }
-        addBtn(root, "حفظ هذا المكان") {
-            getSharedPreferences("place", MODE_PRIVATE).edit()
-                .putFloat("lat", lat.toFloat())
-                .putFloat("lon", lon.toFloat())
-                .apply()
-            Toast.makeText(this, "تحفظ المكان", Toast.LENGTH_SHORT).show()
-        }
-        addBtn(root, "بدء تسجيل القراءات") {
-            recording = !recording
-            if (recording && log.isEmpty()) log.append("time,lat,lon,used,avgCn0\n")
-            it.text = if (recording) "إيقاف التسجيل" else "بدء تسجيل القراءات"
-        }
-        addBtn(root, "مشاركة التسجيل") {
-            val txt = if (log.isEmpty()) "ما كاش تسجيل" else log.toString()
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, txt)
-            }, "مشاركة التسجيل"))
-        }
-        addBtn(root, "نسخ إحداثياتي") {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("loc", "${f(lat, 6)}, ${f(lon, 6)}"))
-            Toast.makeText(this, "تنسخت الإحداثيات", Toast.LENGTH_SHORT).show()
-        }
-        addBtn(root, "مشاركة موقعي") {
-            val txt = "موقعي: https://maps.google.com/?q=${f(lat, 6)},${f(lon, 6)}"
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, txt)
-            }, "مشاركة"))
-        }
-        addBtn(root, "إيقاف") { stop() }
+        btnRow(root,
+            "الفرز: حسب الدولة" to {
+                sortMode = (sortMode + 1) % sortNames.size
+                it.text = "الفرز: " + sortNames[sortMode]
+                last = 0L
+            },
+            "إظهار: الكل" to {
+                filterIndex = (filterIndex + 1) % filterNames.size
+                filterType = when (filterIndex) {
+                    1 -> GnssStatus.CONSTELLATION_GPS
+                    2 -> GnssStatus.CONSTELLATION_GLONASS
+                    3 -> GnssStatus.CONSTELLATION_GALILEO
+                    4 -> GnssStatus.CONSTELLATION_BEIDOU
+                    5 -> 99
+                    else -> -1
+                }
+                it.text = "إظهار: " + filterNames[filterIndex]
+                last = 0L
+            }
+        )
+        btnRow(root,
+            "إخفاء خطوط الخريطة" to {
+                if (pageReady) web.evaluateJavascript("toggleLines()", null)
+            },
+            "تبديل نوع الخريطة" to {
+                if (pageReady) web.evaluateJavascript("toggleBase()", null)
+            }
+        )
 
         web = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
