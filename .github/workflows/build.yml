@@ -30,7 +30,7 @@ jobs:
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.loudja2021.radartnt'; compileSdk 34
-            defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 4; versionName "1.3" }
+            defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 5; versionName "1.4" }
             compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
             kotlinOptions { jvmTarget = '17' } }
           EOF
@@ -54,11 +54,13 @@ jobs:
           import android.Manifest
           import android.app.Activity
           import android.content.Context
+          import android.content.Intent
           import android.content.pm.PackageManager
           import android.graphics.Color
           import android.graphics.Canvas
           import android.graphics.Paint
           import android.location.*
+          import android.net.Uri
           import android.os.Bundle
           import android.view.View
           import android.widget.*
@@ -90,6 +92,7 @@ jobs:
           var skyRef: SkyView? = null
           class MainActivity : Activity() {
             private lateinit var out: TextView
+            private lateinit var listBox: LinearLayout
             private lateinit var freezeBtn: Button
             private lateinit var lm: LocationManager
             private var lat = 0.0; private var lon = 0.0
@@ -100,6 +103,11 @@ jobs:
             private fun dirName(az: Float): String {
               val dirs = arrayOf("الشمال","الشمال الشرقي","الشرق","الجنوب الشرقي","الجنوب","الجنوب الغربي","الغرب","الشمال الغربي")
               return dirs[(((az + 22.5f) % 360f) / 45f).toInt()]
+            }
+            private fun openMap(la: Double, lo: Double, label: String) {
+              val uri = Uri.parse("geo:${f(la,6)},${f(lo,6)}?q=${f(la,6)},${f(lo,6)}(${Uri.encode(label)})")
+              try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+              catch (e: Exception) { Toast.makeText(this, "ما كاش تطبيق خرائط", Toast.LENGTH_SHORT).show() }
             }
             private val locListener = object : LocationListener {
               override fun onLocationChanged(l: Location) {
@@ -115,11 +123,12 @@ jobs:
                 val now = System.currentTimeMillis()
                 if (now - last < 3000) return
                 last = now
+                val valid = (0 until s.satelliteCount).filter { s.getElevationDegrees(it) > 0f }
                 var used = 0
                 val counts = mutableMapOf<Int, Int>()
                 val usedCounts = mutableMapOf<Int, Int>()
-                val lines = mutableListOf<String>()
-                for (i in 0 until s.satelliteCount) {
+                listBox.removeAllViews()
+                for (i in valid) {
                   val type = s.getConstellationType(i)
                   val isUsed = s.usedInFix(i)
                   if (isUsed) { used++; usedCounts[type] = (usedCounts[type] ?: 0) + 1 }
@@ -147,30 +156,40 @@ jobs:
                   val psi = acos(rE / (rE + hKm) * cos(el)) - el
                   val groundKm = rE * psi
                   val freq = if (s.hasCarrierFrequencyHz(i)) f(s.getCarrierFrequencyHz(i) / 1000000.0, 2) else "؟"
-                  val benefit = if (isUsed) "يساعد في: تحديد الموقع والوقت" else "ظاهر فقط، غير مستعمل"
-                  lines.add("$name رقم ${s.getSvid(i)} | قوة الإشارة: ${s.getCn0DbHz(i).toInt()}")
-                  lines.add(" الارتفاع عن الأفق: ${s.getElevationDegrees(i).toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} درجة (${dirName(s.getAzimuthDegrees(i))})")
-                  lines.add(" التردد: $freq MHz | ارتفاعه عن الأرض: ${hKm.toInt()} كم")
-                  lines.add(" بعده عليك: ${slant.toInt()} كم | $benefit")
+                  val benefit = if (isUsed) "يساعد في الموقع والوقت" else "ظاهر فقط، غير مستعمل"
+                  var subLa = 0.0; var subLo = 0.0; var subTxt = "نقطة إسقاطه: في انتظار موقعك"
                   if (lat != 0.0 || lon != 0.0) {
                     val la1 = Math.toRadians(lat); val lo1 = Math.toRadians(lon)
                     val la2 = asin(sin(la1) * cos(psi) + cos(la1) * sin(psi) * cos(az))
                     val lo2 = lo1 + atan2(sin(az) * sin(psi) * cos(la1), cos(psi) - sin(la1) * sin(la2))
-                    lines.add(" نقطة إسقاطه: ${f(Math.toDegrees(la2), 3)} ، ${f(Math.toDegrees(lo2), 3)} | بعيدة عليك: ${groundKm.toInt()} كم")
+                    subLa = Math.toDegrees(la2)
+                    subLo = ((Math.toDegrees(lo2) + 540.0) % 360.0) - 180.0
+                    subTxt = "نقطة إسقاطه: ${f(subLa,3)} ، ${f(subLo,3)}\nبعيدة عليك: ${groundKm.toInt()} كم  (اضغط للخريطة)"
                   }
-                  lines.add("")
+                  val txt = "$name رقم ${s.getSvid(i)} | قوة الإشارة: ${s.getCn0DbHz(i).toInt()}\n" +
+                    "الارتفاع: ${s.getElevationDegrees(i).toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} (${dirName(s.getAzimuthDegrees(i))})\n" +
+                    "التردد: $freq MHz | ارتفاعه: ${hKm.toInt()} كم\n" +
+                    "بعده عليك: ${slant.toInt()} كم | $benefit\n" + subTxt + "\n"
+                  val label = "$name ${s.getSvid(i)}"
+                  listBox.addView(TextView(this@MainActivity).apply {
+                    text = txt; setTextColor(Color.GREEN); textSize = 15f
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL; textDirection = View.TEXT_DIRECTION_RTL
+                    setPadding(0, 10, 0, 10)
+                    setOnClickListener { if (subLa != 0.0 || subLo != 0.0) openMap(subLa, subLo, label) }
+                  })
                 }
                 fun cnt(t: Int, label: String) = "$label: ${counts[t] ?: 0} (مستعمل ${usedCounts[t] ?: 0})"
-                val head = "الأقمار الظاهرة: ${s.satelliteCount}   المستعملة: $used\n" +
-                  cnt(GnssStatus.CONSTELLATION_GPS, "الأمريكي GPS") + "   " + cnt(GnssStatus.CONSTELLATION_GLONASS, "الروسي GLONASS") + "\n" +
-                  cnt(GnssStatus.CONSTELLATION_GALILEO, "الأوروبي Galileo") + "   " + cnt(GnssStatus.CONSTELLATION_BEIDOU, "الصيني BeiDou") + "\n" +
+                out.text = "الأقمار الظاهرة: ${valid.size}   المستعملة: $used\n" +
+                  cnt(GnssStatus.CONSTELLATION_GPS, "الأمريكي GPS") + "\n" +
+                  cnt(GnssStatus.CONSTELLATION_GLONASS, "الروسي GLONASS") + "\n" +
+                  cnt(GnssStatus.CONSTELLATION_GALILEO, "الأوروبي Galileo") + "\n" +
+                  cnt(GnssStatus.CONSTELLATION_BEIDOU, "الصيني BeiDou") + "\n" +
                   "خط العرض: ${f(lat,6)}\nخط الطول: ${f(lon,6)}\n" +
                   "الارتفاع عن البحر: ${f(alt,0)} متر   الدقة: ${f(acc.toDouble(),1)} متر\n" +
                   "السرعة: ${f(spd.toDouble(),1)} متر/ثانية\n" +
-                  "------------------------------\n"
-                out.text = head + lines.joinToString("\n")
+                  "------------------------------"
                 skyRef?.let { v ->
-                  v.sats = (0 until s.satelliteCount).filter { s.getCn0DbHz(it) > 0 }
+                  v.sats = valid.filter { s.getCn0DbHz(it) > 0 }
                     .map { floatArrayOf(s.getAzimuthDegrees(it), s.getElevationDegrees(it), s.getSvid(it).toFloat(), s.getConstellationType(it).toFloat()) }
                   v.invalidate()
                 }
@@ -185,11 +204,15 @@ jobs:
               freezeBtn = Button(this).apply { text = "تجميد القراءة"
                 setOnClickListener { frozen = !frozen; text = if (frozen) "إلغاء التجميد" else "تجميد القراءة" } }
               root.addView(freezeBtn)
+              root.addView(Button(this).apply { text = "موقعي في الخريطة"
+                setOnClickListener { if (lat != 0.0 || lon != 0.0) openMap(lat, lon, "موقعي") else Toast.makeText(this@MainActivity, "شغّل المسح أولا", Toast.LENGTH_SHORT).show() } })
               root.addView(Button(this).apply { text = "إيقاف"; setOnClickListener { stop() } })
-              out = TextView(this).apply { text = "اضغط بدء المسح"; setTextColor(Color.GREEN); textSize = 16f
+              out = TextView(this).apply { text = "اضغط بدء المسح"; setTextColor(Color.GREEN); textSize = 15f
                 layoutDirection = View.LAYOUT_DIRECTION_RTL; textDirection = View.TEXT_DIRECTION_RTL }
               root.addView(SkyView(this).also { skyRef = it }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 700) })
               root.addView(out)
+              listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              root.addView(listBox)
               setContentView(ScrollView(this).apply { addView(root) })
               if (!hasPerm()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100)
             }
