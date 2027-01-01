@@ -1,5 +1,25 @@
-plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-android { namespace 'com.loudja2021.radartnt'; compileSdk 34
-  defaultConfig { applicationId "com.loudja2021.radartnt"; minSdk 24; targetSdk 34; versionCode 10; versionName "3.0" }
-  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-  kotlinOptions { jvmTarget = '17' } }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.loudja2021.radartnt'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.loudja2021.radartnt"
+        minSdk 26
+        targetSdk 34
+        versionCode 11
+        versionName "3.1"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
