@@ -23,7 +23,7 @@ object MapHtml {
 
       var satBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
       var streetBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png');
-      var labels = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png');
+      var labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}');
       satBase.addTo(map);
       labels.addTo(map);
       var isSat = true;
