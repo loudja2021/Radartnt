@@ -5,15 +5,27 @@ import android.location.GnssStatus
 
 object SatInfo {
 
+    // مخزون ألوان للمنظومات الجديدة والمجهولة
+    private val reserveColors = arrayOf(
+        "#ff69b4", // وردي
+        "#00e5ff", // سماوي
+        "#9e9e9e", // رمادي
+        "#c6ff00", // ليموني
+        "#7c4dff", // بنفسجي غامق
+        "#ff4081", // وردي غامق
+        "#64ffda", // فيروزي
+        "#ffd740"  // ذهبي فاتح
+    )
+
     fun name(type: Int): String = when (type) {
         GnssStatus.CONSTELLATION_GPS -> "الأمريكي GPS"
         GnssStatus.CONSTELLATION_GLONASS -> "الروسي GLONASS"
         GnssStatus.CONSTELLATION_GALILEO -> "الأوروبي Galileo"
         GnssStatus.CONSTELLATION_BEIDOU -> "الصيني BeiDou"
         GnssStatus.CONSTELLATION_QZSS -> "الياباني QZSS"
-        GnssStatus.CONSTELLATION_IRNSS -> "الهندي IRNSS"
-        GnssStatus.CONSTELLATION_SBAS -> "تصحيحي SBAS"
-        else -> "أخرى"
+        GnssStatus.CONSTELLATION_IRNSS -> "الهندي NavIC"
+        GnssStatus.CONSTELLATION_SBAS -> "تصحيح SBAS"
+        else -> "مجهول"
     }
 
     fun short(type: Int, svid: Int): String {
@@ -30,46 +42,59 @@ object SatInfo {
         return letter + svid
     }
 
-    fun colorHex(type: Int): String = when (type) {
-        GnssStatus.CONSTELLATION_GPS -> "#ff2222"
-        GnssStatus.CONSTELLATION_GLONASS -> "#22dd22"
-        GnssStatus.CONSTELLATION_GALILEO -> "#ff8c00"
-        GnssStatus.CONSTELLATION_BEIDOU -> "#50a0ff"
-        GnssStatus.CONSTELLATION_QZSS -> "#ff00ff"
-        GnssStatus.CONSTELLATION_IRNSS -> "#00dddd"
-        GnssStatus.CONSTELLATION_SBAS -> "#aaaaaa"
-        else -> "#ffffff"
+    fun colorHex(type: Int, svid: Int): String = when (type) {
+        GnssStatus.CONSTELLATION_GPS -> "#ff2222"      // 🔴 أمريكي
+        GnssStatus.CONSTELLATION_GALILEO -> "#ff8c00"  // 🟠 أوروبي
+        GnssStatus.CONSTELLATION_GLONASS -> "#22dd22"  // 🟢 روسي
+        GnssStatus.CONSTELLATION_BEIDOU -> "#2266ff"   // 🔵 صيني
+        GnssStatus.CONSTELLATION_IRNSS -> "#ffff00"    // 🟡 هندي
+        GnssStatus.CONSTELLATION_QZSS -> "#aa44ff"     // 🟣 ياباني
+        GnssStatus.CONSTELLATION_SBAS -> "#aa6633"     // 🟤 تصحيح
+        else -> reserveColors[Math.abs(svid) % reserveColors.size]
     }
 
-    fun colorInt(type: Int): Int = when (type) {
-        GnssStatus.CONSTELLATION_GPS -> Color.RED
-        GnssStatus.CONSTELLATION_GLONASS -> Color.GREEN
-        GnssStatus.CONSTELLATION_GALILEO -> Color.rgb(255, 140, 0)
-        GnssStatus.CONSTELLATION_BEIDOU -> Color.rgb(80, 160, 255)
-        GnssStatus.CONSTELLATION_QZSS -> Color.MAGENTA
-        GnssStatus.CONSTELLATION_IRNSS -> Color.CYAN
-        GnssStatus.CONSTELLATION_SBAS -> Color.GRAY
-        else -> Color.WHITE
-    }
+    fun colorHex(type: Int): String = colorHex(type, 0)
+
+    fun colorInt(type: Int, svid: Int): Int = Color.parseColor(colorHex(type, svid))
+
+    fun colorInt(type: Int): Int = colorInt(type, 0)
 
     fun altitudeKm(type: Int): Double = when (type) {
         GnssStatus.CONSTELLATION_GPS -> 20200.0
         GnssStatus.CONSTELLATION_GLONASS -> 19100.0
         GnssStatus.CONSTELLATION_GALILEO -> 23222.0
         GnssStatus.CONSTELLATION_BEIDOU -> 21500.0
-        GnssStatus.CONSTELLATION_QZSS -> 36000.0
+        GnssStatus.CONSTELLATION_QZSS -> 35800.0
         GnssStatus.CONSTELLATION_IRNSS -> 35786.0
         GnssStatus.CONSTELLATION_SBAS -> 35786.0
         else -> 20200.0
     }
 
     fun band(mhz: Double): String = when {
-        mhz in 1560.0..1610.0 -> "L1/E1"
-        mhz in 1160.0..1190.0 -> "L5/E5"
-        mhz in 1215.0..1240.0 -> "L2"
-        mhz in 1260.0..1280.0 -> "E6"
-        mhz in 1240.0..1260.0 -> "G3"
-        else -> "أخرى"
+        mhz in 1560.0..1565.0 -> "B1"
+        mhz in 1570.0..1580.0 -> "L1/E1"
+        mhz in 1595.0..1610.0 -> "G1"
+        mhz in 1170.0..1180.0 -> "L5/E5a"
+        mhz in 1200.0..1210.0 -> "E5b/B2"
+        mhz in 1220.0..1235.0 -> "L2"
+        mhz in 1240.0..1255.0 -> "G2"
+        mhz in 1265.0..1280.0 -> "E6/B3"
+        mhz in 2485.0..2500.0 -> "S"
+        else -> "؟"
+    }
+
+    // التعريف الاحتمالي للمجهولة من ترددها
+    fun guessByFreq(mhz: Double): String = when {
+        mhz in 1560.0..1565.0 -> "يُحتمل أنها صينية BeiDou"
+        mhz in 1595.0..1610.0 -> "يُحتمل أنها روسية GLONASS"
+        mhz in 1240.0..1255.0 -> "يُحتمل أنها روسية GLONASS"
+        mhz in 1220.0..1235.0 -> "يُحتمل أنها أمريكية GPS"
+        mhz in 2485.0..2500.0 -> "يُحتمل أنها هندية NavIC"
+        mhz in 1570.0..1580.0 -> "يُحتمل أنها أمريكية أو أوروبية أو يابانية"
+        mhz in 1170.0..1180.0 -> "يُحتمل أنها أمريكية أو أوروبية أو يابانية أو هندية"
+        mhz in 1200.0..1210.0 -> "يُحتمل أنها أوروبية أو صينية"
+        mhz in 1265.0..1280.0 -> "يُحتمل أنها أوروبية أو صينية"
+        else -> "لا يمكن التعرف عليها من التردد"
     }
 
     fun quality(cn0: Float): String = when {
@@ -85,6 +110,7 @@ object SatInfo {
             "الشمال", "الشمال الشرقي", "الشرق", "الجنوب الشرقي",
             "الجنوب", "الجنوب الغربي", "الغرب", "الشمال الغربي"
         )
-        return dirs[(((az + 22.5f) % 360f) / 45f).toInt()]
+        val a = ((az % 360f) + 360f) % 360f
+        return dirs[(((a + 22.5f) % 360f) / 45f).toInt()]
     }
 }
