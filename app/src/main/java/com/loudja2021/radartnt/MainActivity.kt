@@ -37,6 +37,7 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var web: WebView
     private lateinit var sky: SkyView
     private var pageReady = false
+
     private lateinit var lm: LocationManager
     private lateinit var sm: SensorManager
 
@@ -55,11 +56,13 @@ class MainActivity : Activity(), SensorEventListener {
 
     private var sortMode = 0
     private val sortNames = arrayOf("حسب الدولة", "حسب الإشارة", "حسب الارتفاع", "المستعمل أولا")
+
     private var filterType = -1
-    private val filterNames = arrayOf("الكل", "أمريكي", "روسي", "أوروبي", "صيني", "أخرى")
+    private val filterNames = arrayOf("الكل", "أمريكي", "روسي", "أوروبي", "صيني", "ياباني", "هندي", "أخرى")
     private var filterIndex = 0
 
-    private val measSignals = mutableMapOf<String, Double>()
+    // المفتاح: النوع-الرقم ، القيمة: الإشارة والتردد
+    private val measSignals = mutableMapOf<String, DoubleArray>()
 
     private fun f(v: Double, d: Int) = String.format(Locale.US, "%.${d}f", v)
 
@@ -98,7 +101,10 @@ class MainActivity : Activity(), SensorEventListener {
             measSignals.clear()
             for (m in event.measurements) {
                 if (m.cn0DbHz > 0) {
-                    measSignals["${m.constellationType}-${m.svid}"] = m.cn0DbHz
+                    val freqMhz = if (m.hasCarrierFrequencyHz())
+                        m.carrierFrequencyHz / 1000000.0 else 0.0
+                    measSignals["${m.constellationType}-${m.svid}"] =
+                        doubleArrayOf(m.cn0DbHz, freqMhz)
                 }
             }
         }
@@ -108,9 +114,11 @@ class MainActivity : Activity(), SensorEventListener {
         return when (filterType) {
             -1 -> true
             99 -> type != GnssStatus.CONSTELLATION_GPS &&
-                type != GnssStatus.CONSTELLATION_GLONASS &&
-                type != GnssStatus.CONSTELLATION_GALILEO &&
-                type != GnssStatus.CONSTELLATION_BEIDOU
+                    type != GnssStatus.CONSTELLATION_GLONASS &&
+                    type != GnssStatus.CONSTELLATION_GALILEO &&
+                    type != GnssStatus.CONSTELLATION_BEIDOU &&
+                    type != GnssStatus.CONSTELLATION_QZSS &&
+                    type != GnssStatus.CONSTELLATION_IRNSS
             else -> type == filterType
         }
     }
@@ -125,10 +133,12 @@ class MainActivity : Activity(), SensorEventListener {
             // غير اللي الهاتف يستقبل إشارتهم فعلا
             val received = (0 until s.satelliteCount)
                 .filter { s.getCn0DbHz(it) > 0f }
+
             var used = 0
             val counts = mutableMapOf<Int, Int>()
             val usedCounts = mutableMapOf<Int, Int>()
             val statusKeys = mutableSetOf<String>()
+
             for (i in received) {
                 val type = s.getConstellationType(i)
                 statusKeys.add("$type-${s.getSvid(i)}")
@@ -138,8 +148,8 @@ class MainActivity : Activity(), SensorEventListener {
                     usedCounts[type] = (usedCounts[type] ?: 0) + 1
                 }
             }
-            val extraKeys = measSignals.keys.filter { it !in statusKeys }
 
+            val extraKeys = measSignals.keys.filter { it !in statusKeys }
             val cn0s = received.map { s.getCn0DbHz(it) }
             val avgCn0 = if (cn0s.isEmpty()) 0f else cn0s.average().toFloat()
             val maxCn0 = cn0s.maxOrNull() ?: 0f
@@ -171,7 +181,7 @@ class MainActivity : Activity(), SensorEventListener {
                 if (sortMode == 0 && type != lastGroup) {
                     lastGroup = type
                     listBox.addView(TextView(this@MainActivity).apply {
-                        text = "=== ${if (type == 0) "مجهول" else SatInfo.name(type)} : ${counts[type] ?: 0} ==="
+                        text = "=== ${SatInfo.name(type)} : ${counts[type] ?: 0} ==="
                         setTextColor(Color.YELLOW)
                         textSize = 17f
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -182,20 +192,28 @@ class MainActivity : Activity(), SensorEventListener {
 
                 if ((lat != 0.0 || lon != 0.0) && el > 0f) {
                     val sub = Geo.subPoint(
-                        lat, lon, el,
-                        s.getAzimuthDegrees(i),
+                        lat, lon, el, s.getAzimuthDegrees(i),
                         SatInfo.altitudeKm(type)
                     )
                     jsItems.add(
                         "[${f(sub.lat, 5)},${f(sub.lon, 5)}," +
-                            "'${SatInfo.colorHex(type)}','$short']"
+                                "'${SatInfo.colorHex(type, s.getSvid(i))}','$short']"
                     )
                 }
 
-                val txt = "${if (type == 0) "مجهول" else SatInfo.name(type)} رقم ${s.getSvid(i)}\n" +
-                    "الإشارة: ${s.getCn0DbHz(i).toInt()} (${SatInfo.quality(s.getCn0DbHz(i))})\n" +
-                    "الارتفاع: ${el.toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} (${SatInfo.dirName(s.getAzimuthDegrees(i))})\n" +
-                    if (isUsed) "مستعمل في الموقع\n" else "غير مستعمل\n"
+                val guess = if (type == 0 && s.hasCarrierFrequencyHz(i)) {
+                    val mhz = s.getCarrierFrequencyHz(i) / 1000000.0
+                    "التردد: ${f(mhz, 2)} MHz (${SatInfo.band(mhz)})\n" +
+                            SatInfo.guessByFreq(mhz) + "\n"
+                } else if (type == 0) {
+                    "التردد: مجهول، لا يمكن التعرف عليها\n"
+                } else ""
+
+                val txt = "${SatInfo.name(type)} رقم ${s.getSvid(i)}\n" +
+                        "الإشارة: ${s.getCn0DbHz(i).toInt()} (${SatInfo.quality(s.getCn0DbHz(i))})\n" +
+                        "الارتفاع: ${el.toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} (${SatInfo.dirName(s.getAzimuthDegrees(i))})\n" +
+                        guess +
+                        if (isUsed) "مستعمل في الموقع\n" else "غير مستعمل\n"
 
                 listBox.addView(TextView(this@MainActivity).apply {
                     text = txt
@@ -226,10 +244,16 @@ class MainActivity : Activity(), SensorEventListener {
                 for (key in shownExtra.sorted()) {
                     val type = key.substringBefore("-").toIntOrNull() ?: 0
                     val svid = key.substringAfter("-").toIntOrNull() ?: 0
+                    val sig = measSignals[key] ?: doubleArrayOf(0.0, 0.0)
+                    val guess = if (type == 0 && sig[1] > 0)
+                        "التردد: ${f(sig[1], 2)} MHz (${SatInfo.band(sig[1])})\n" +
+                                SatInfo.guessByFreq(sig[1]) + "\n"
+                    else if (type == 0) "التردد: مجهول، لا يمكن التعرف عليها\n"
+                    else ""
                     listBox.addView(TextView(this@MainActivity).apply {
-                        text = "${if (type == 0) "مجهول" else SatInfo.name(type)} رقم $svid\n" +
-                            "الإشارة: ${(measSignals[key] ?: 0.0).toInt()}\n" +
-                            "الارتفاع والاتجاه: مجهولان\n"
+                        text = "${SatInfo.name(type)} رقم $svid\n" +
+                                "الإشارة: ${sig[0].toInt()} (${SatInfo.quality(sig[0].toFloat())})\n" +
+                                "الارتفاع والاتجاه: مجهولان\n" + guess
                         setTextColor(Color.rgb(255, 165, 0))
                         textSize = 15f
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -247,35 +271,42 @@ class MainActivity : Activity(), SensorEventListener {
             val qb = if (lat != 0.0 || lon != 0.0) Geo.qibla(lat, lon) else 0.0 to 0.0
             sky.qiblaAz = qb.first.toFloat()
             val sun = if (lat != 0.0 || lon != 0.0) Geo.sunTimes(lat, lon) else "؟" to "؟"
+
             val otherCount = counts.entries
                 .filter {
                     it.key != GnssStatus.CONSTELLATION_GPS &&
-                        it.key != GnssStatus.CONSTELLATION_GLONASS &&
-                        it.key != GnssStatus.CONSTELLATION_GALILEO &&
-                        it.key != GnssStatus.CONSTELLATION_BEIDOU
+                            it.key != GnssStatus.CONSTELLATION_GLONASS &&
+                            it.key != GnssStatus.CONSTELLATION_GALILEO &&
+                            it.key != GnssStatus.CONSTELLATION_BEIDOU &&
+                            it.key != GnssStatus.CONSTELLATION_QZSS &&
+                            it.key != GnssStatus.CONSTELLATION_IRNSS &&
+                            it.key != GnssStatus.CONSTELLATION_SBAS
                 }.sumOf { it.value }
 
-            out.text = "الإشارات المستقبلة: ${received.size + extraKeys.size}   المستعملة: $used   قياس فقط: ${extraKeys.size}\n" +
-                cnt(GnssStatus.CONSTELLATION_GPS, "الأمريكي GPS") + "\n" +
-                cnt(GnssStatus.CONSTELLATION_GLONASS, "الروسي GLONASS") + "\n" +
-                cnt(GnssStatus.CONSTELLATION_GALILEO, "الأوروبي Galileo") + "\n" +
-                cnt(GnssStatus.CONSTELLATION_BEIDOU, "الصيني BeiDou") + "\n" +
-                "أخرى ومجهولة: $otherCount\n" +
-                "متوسط الإشارة: ${f(avgCn0.toDouble(), 1)} | أقوى إشارة: ${maxCn0.toInt()}\n" +
-                "خط العرض: ${f(lat, 6)}\nخط الطول: ${f(lon, 6)}\n" +
-                "بالدرجات والدقائق: ${Geo.dms(lat, lon)}\n" +
-                "UTM: ${Geo.utm(lat, lon)}\n" +
-                "الارتفاع عن البحر: ${f(alt, 0)} متر   الدقة: ${f(acc.toDouble(), 1)} متر   دقة الارتفاع: ${f(vAcc.toDouble(), 1)} متر\n" +
-                "السرعة: ${f(spd.toDouble(), 1)} متر/ثانية (${f(spd.toDouble() * 3.6, 1)} كم/ساعة)\n" +
-                "اتجاه الحركة: ${bearing.toInt()} درجة (${SatInfo.dirName(bearing)}) | البوصلة: ${heading.toInt()} درجة (${SatInfo.dirName(heading)})\n" +
-                "القبلة: ${qb.first.toInt()} درجة (${SatInfo.dirName(qb.first.toFloat())}) | المسافة لمكة: ${qb.second.toInt()} كم\n" +
-                "الشروق: ${sun.first} | الغروب: ${sun.second}\n" +
-                "الضغط الجوي: ${if (pressure > 0) f(pressure.toDouble(), 1) + " hPa" else "غير متوفر"} | وقت الموقع: $timeTxt\n" +
-                "------------------------------"
+            out.text = "الإشارات المستقبلة: ${received.size + extraKeys.size} المستعملة: $used قياس فقط: ${extraKeys.size}\n" +
+                    cnt(GnssStatus.CONSTELLATION_GPS, "🔴 الأمريكي GPS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_GALILEO, "🟠 الأوروبي Galileo") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_GLONASS, "🟢 الروسي GLONASS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_BEIDOU, "🔵 الصيني BeiDou") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_IRNSS, "🟡 الهندي NavIC") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_QZSS, "🟣 الياباني QZSS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_SBAS, "🟤 تصحيح SBAS") + "\n" +
+                    "مجهولة: $otherCount\n" +
+                    "متوسط الإشارة: ${f(avgCn0.toDouble(), 1)} | أقوى إشارة: ${maxCn0.toInt()}\n" +
+                    "خط العرض: ${f(lat, 6)}\nخط الطول: ${f(lon, 6)}\n" +
+                    "بالدرجات والدقائق: ${Geo.dms(lat, lon)}\n" +
+                    "UTM: ${Geo.utm(lat, lon)}\n" +
+                    "الارتفاع عن البحر: ${f(alt, 0)} متر الدقة: ${f(acc.toDouble(), 1)} متر دقة الارتفاع: ${f(vAcc.toDouble(), 1)} متر\n" +
+                    "السرعة: ${f(spd.toDouble(), 1)} متر/ثانية (${f(spd.toDouble() * 3.6, 1)} كم/ساعة)\n" +
+                    "اتجاه الحركة: ${bearing.toInt()} درجة (${SatInfo.dirName(bearing)}) | البوصلة: ${heading.toInt()} درجة (${SatInfo.dirName(heading)})\n" +
+                    "القبلة: ${qb.first.toInt()} درجة (${SatInfo.dirName(qb.first.toFloat())}) | المسافة لمكة: ${qb.second.toInt()} كم\n" +
+                    "الشروق: ${sun.first} | الغروب: ${sun.second}\n" +
+                    "الضغط الجوي: ${if (pressure > 0) f(pressure.toDouble(), 1) + " hPa" else "غير متوفر"} | وقت الموقع: $timeTxt\n" +
+                    "------------------------------"
 
             if (pageReady && (lat != 0.0 || lon != 0.0)) {
                 val js = "setSats([" + jsItems.joinToString(",") + "]," +
-                    f(lat, 6) + "," + f(lon, 6) + ")"
+                        f(lat, 6) + "," + f(lon, 6) + ")"
                 web.evaluateJavascript(js, null)
             }
 
@@ -293,12 +324,18 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
 
-    private fun btnRow(root: LinearLayout, a: Pair<String, (Button) -> Unit>, b: Pair<String, (Button) -> Unit>) {
+    private fun btnRow(
+        root: LinearLayout,
+        a: Pair<String, (Button) -> Unit>,
+        b: Pair<String, (Button) -> Unit>
+    ) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (item in listOf(a, b)) {
             row.addView(Button(this).apply {
                 text = item.first
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
                 setOnClickListener { item.second(this) }
             })
         }
@@ -311,6 +348,7 @@ class MainActivity : Activity(), SensorEventListener {
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         sky = SkyView(this)
+
         sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
         }
@@ -323,6 +361,7 @@ class MainActivity : Activity(), SensorEventListener {
             setBackgroundColor(Color.BLACK)
             setPadding(40, 40, 40, 40)
         }
+
         root.addView(TextView(this).apply {
             text = "الأقمار الصناعية"
             textSize = 26f
@@ -334,6 +373,7 @@ class MainActivity : Activity(), SensorEventListener {
             "بدء المسح" to { start() },
             "إيقاف" to { stop() }
         )
+
         freezeBtn = Button(this).apply {
             text = "تجميد القراءة"
             setOnClickListener {
@@ -342,6 +382,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         root.addView(freezeBtn)
+
         btnRow(root,
             "الفرز: حسب الدولة" to {
                 sortMode = (sortMode + 1) % sortNames.size
@@ -355,19 +396,22 @@ class MainActivity : Activity(), SensorEventListener {
                     2 -> GnssStatus.CONSTELLATION_GLONASS
                     3 -> GnssStatus.CONSTELLATION_GALILEO
                     4 -> GnssStatus.CONSTELLATION_BEIDOU
-                    5 -> 99
+                    5 -> GnssStatus.CONSTELLATION_QZSS
+                    6 -> GnssStatus.CONSTELLATION_IRNSS
+                    7 -> 99
                     else -> -1
                 }
                 it.text = "إظهار: " + filterNames[filterIndex]
                 last = 0L
             }
         )
+
         btnRow(root,
             "إخفاء خطوط الخريطة" to {
                 if (pageReady) web.evaluateJavascript("toggleLines()", null)
             },
-            "تبديل نوع الخريطة" to {
-                if (pageReady) web.evaluateJavascript("toggleBase()", null)
+            "توسيط موقعي" to {
+                if (pageReady) web.evaluateJavascript("centerMe()", null)
             }
         )
 
@@ -385,6 +429,17 @@ class MainActivity : Activity(), SensorEventListener {
             loadDataWithBaseURL("https://example.com", MapHtml.HTML, "text/html", "UTF-8", null)
         }
         root.addView(web)
+
+        // مفتاح ألوان الخريطة بخط صغير
+        root.addView(TextView(this).apply {
+            text = "🔴 أمريكي   🟠 أوروبي   🟢 روسي   🔵 صيني   🟡 هندي   🟣 ياباني   🟤 تصحيح   ⚪ مجهول"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(0, 8, 0, 8)
+        })
 
         sky.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 700
@@ -404,6 +459,7 @@ class MainActivity : Activity(), SensorEventListener {
         root.addView(listBox)
 
         setContentView(ScrollView(this).apply { addView(root) })
+
         if (!hasPerm()) requestPermissions(
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 100
         )
@@ -411,7 +467,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun hasPerm() =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
+                PackageManager.PERMISSION_GRANTED
 
     private fun start() {
         if (!hasPerm()) {
