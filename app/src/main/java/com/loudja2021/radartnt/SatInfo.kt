@@ -28,6 +28,17 @@ object SatInfo {
         else -> "مجهول"
     }
 
+    fun emoji(type: Int): String = when (type) {
+        GnssStatus.CONSTELLATION_GPS -> "🔴"
+        GnssStatus.CONSTELLATION_GALILEO -> "🟠"
+        GnssStatus.CONSTELLATION_GLONASS -> "🟢"
+        GnssStatus.CONSTELLATION_BEIDOU -> "🔵"
+        GnssStatus.CONSTELLATION_IRNSS -> "🟡"
+        GnssStatus.CONSTELLATION_QZSS -> "🟣"
+        GnssStatus.CONSTELLATION_SBAS -> "🟤"
+        else -> "⚪"
+    }
+
     fun short(type: Int, svid: Int): String {
         val letter = when (type) {
             GnssStatus.CONSTELLATION_GPS -> "G"
