@@ -45,13 +45,12 @@ class SkyView(c: Context) : View(c) {
 
         // الجهات الأربع
         p.textSize = 36f
-        p.color = Color.GREEN
         val cardinals = arrayOf("N" to 0f, "E" to 90f, "S" to 180f, "W" to 270f)
         for ((label, az) in cardinals) {
             val t = Math.toRadians(angle(az).toDouble())
             val x = cx + ((rad + 28) * sin(t)).toFloat()
             val y = cy - ((rad + 28) * cos(t)).toFloat()
-            if (label == "N") p.color = Color.RED else p.color = Color.GREEN
+            p.color = if (label == "N") Color.RED else Color.GREEN
             cv.drawText(label, x - 12, y + 12, p)
         }
 
@@ -75,22 +74,28 @@ class SkyView(c: Context) : View(c) {
             cv.drawText("ق", qx - 8, qy + 8, p)
         }
 
-        // الأقمار
+        // الأقمار: غير اللي عندهم إشارة
         for (a in sats) {
+            val cn0 = if (a.size > 4) a[4] else 0f
+            if (cn0 <= 0f) continue
+
             val r = rad * (90f - a[1]) / 90f
             val t = Math.toRadians(angle(a[0]).toDouble())
             val x = cx + (r * sin(t)).toFloat()
             val y = cy - (r * cos(t)).toFloat()
             val type = a[3].toInt()
+            val svid = a[2].toInt()
             val used = a.size > 5 && a[5] > 0.5f
-            val cn0 = if (a.size > 4) a[4] else 0f
+
             val dotR = when {
                 cn0 >= 35 -> 13f
                 cn0 >= 28 -> 11f
                 cn0 >= 20 -> 9f
                 else -> 7f
             }
-            p.color = if (used) SatInfo.colorInt(type) else Color.DKGRAY
+
+            // اللون دايما لون المنظومة، والمستعمل عندو حلقة بيضاء
+            p.color = SatInfo.colorInt(type, svid)
             cv.drawCircle(x, y, dotR, p)
             if (used) {
                 p.style = Paint.Style.STROKE
@@ -99,9 +104,10 @@ class SkyView(c: Context) : View(c) {
                 cv.drawCircle(x, y, dotR, p)
                 p.style = Paint.Style.FILL
             }
-            p.color = if (used) SatInfo.colorInt(type) else Color.GRAY
+
+            p.color = SatInfo.colorInt(type, svid)
             p.textSize = 24f
-            cv.drawText(SatInfo.short(type, a[2].toInt()), x + dotR + 3, y + 8, p)
+            cv.drawText(SatInfo.short(type, svid), x + dotR + 3, y + 8, p)
         }
     }
 }
