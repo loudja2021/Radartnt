@@ -2,6 +2,8 @@ package com.loudja2021.radartnt
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -37,13 +39,14 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var web: WebView
     private lateinit var sky: SkyView
     private var pageReady = false
-
     private lateinit var lm: LocationManager
     private lateinit var sm: SensorManager
 
     private var lat = 0.0
     private var lon = 0.0
     private var alt = 0.0
+    private var mslAlt = 0.0
+    private var hasMsl = false
     private var acc = 0f
     private var spd = 0f
     private var bearing = 0f
@@ -53,10 +56,8 @@ class MainActivity : Activity(), SensorEventListener {
     private var pressure = 0f
     private var last = 0L
     private var frozen = false
-
     private var sortMode = 0
     private val sortNames = arrayOf("حسب الدولة", "حسب الإشارة", "حسب الارتفاع", "المستعمل أولا")
-
     private var filterType = -1
     private val filterNames = arrayOf("الكل", "أمريكي", "روسي", "أوروبي", "صيني", "ياباني", "هندي", "أخرى")
     private var filterIndex = 0
@@ -88,6 +89,8 @@ class MainActivity : Activity(), SensorEventListener {
             lon = l.longitude
             locTime = l.time
             alt = if (l.hasAltitude()) l.altitude else 0.0
+            hasMsl = Build.VERSION.SDK_INT >= 34 && l.hasMslAltitude()
+            mslAlt = if (hasMsl) l.mslAltitudeMeters else alt - 35.0
             acc = if (l.hasAccuracy()) l.accuracy else 0f
             spd = if (l.hasSpeed()) l.speed else 0f
             bearing = if (l.hasBearing()) l.bearing else 0f
@@ -138,7 +141,6 @@ class MainActivity : Activity(), SensorEventListener {
             val counts = mutableMapOf<Int, Int>()
             val usedCounts = mutableMapOf<Int, Int>()
             val statusKeys = mutableSetOf<String>()
-
             for (i in received) {
                 val type = s.getConstellationType(i)
                 statusKeys.add("$type-${s.getSvid(i)}")
@@ -148,8 +150,8 @@ class MainActivity : Activity(), SensorEventListener {
                     usedCounts[type] = (usedCounts[type] ?: 0) + 1
                 }
             }
-
             val extraKeys = measSignals.keys.filter { it !in statusKeys }
+
             val cn0s = received.map { s.getCn0DbHz(it) }
             val avgCn0 = if (cn0s.isEmpty()) 0f else cn0s.average().toFloat()
             val maxCn0 = cn0s.maxOrNull() ?: 0f
@@ -295,7 +297,8 @@ class MainActivity : Activity(), SensorEventListener {
                     "خط العرض: ${f(lat, 6)}\nخط الطول: ${f(lon, 6)}\n" +
                     "بالدرجات والدقائق: ${Geo.dms(lat, lon)}\n" +
                     "UTM: ${Geo.utm(lat, lon)}\n" +
-                    "الارتفاع عن البحر: ${f(alt, 0)} متر الدقة: ${f(acc.toDouble(), 1)} متر دقة الارتفاع: ${f(vAcc.toDouble(), 1)} متر\n" +
+                    "الارتفاع على سطح البحر: ${f(mslAlt, 0)} متر${if (hasMsl) "" else " (تقريبي)"}\n" +
+                    "ارتفاع GPS الخام: ${f(alt, 0)} متر | الدقة: ${f(acc.toDouble(), 1)} متر | دقة الارتفاع: ${f(vAcc.toDouble(), 1)} متر\n" +
                     "السرعة: ${f(spd.toDouble(), 1)} متر/ثانية (${f(spd.toDouble() * 3.6, 1)} كم/ساعة)\n" +
                     "اتجاه الحركة: ${bearing.toInt()} درجة (${SatInfo.dirName(bearing)}) | البوصلة: ${heading.toInt()} درجة (${SatInfo.dirName(heading)})\n" +
                     "القبلة: ${qb.first.toInt()} درجة (${SatInfo.dirName(qb.first.toFloat())}) | المسافة لمكة: ${qb.second.toInt()} كم\n" +
@@ -311,12 +314,9 @@ class MainActivity : Activity(), SensorEventListener {
 
             sky.sats = shown.map {
                 floatArrayOf(
-                    s.getAzimuthDegrees(it),
-                    maxOf(s.getElevationDegrees(it), 0f),
-                    s.getSvid(it).toFloat(),
-                    s.getConstellationType(it).toFloat(),
-                    s.getCn0DbHz(it),
-                    if (s.usedInFix(it)) 1f else 0f
+                    s.getAzimuthDegrees(it), maxOf(s.getElevationDegrees(it), 0f),
+                    s.getSvid(it).toFloat(), s.getConstellationType(it).toFloat(),
+                    s.getCn0DbHz(it), if (s.usedInFix(it)) 1f else 0f
                 )
             }
             sky.invalidate()
@@ -347,7 +347,6 @@ class MainActivity : Activity(), SensorEventListener {
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         sky = SkyView(this)
-
         sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
         }
@@ -360,7 +359,6 @@ class MainActivity : Activity(), SensorEventListener {
             setBackgroundColor(Color.BLACK)
             setPadding(40, 40, 40, 40)
         }
-
         root.addView(TextView(this).apply {
             text = "الأقمار الصناعية"
             textSize = 26f
@@ -406,11 +404,13 @@ class MainActivity : Activity(), SensorEventListener {
         )
 
         btnRow(root,
-            "إخفاء خطوط الخريطة" to {
-                if (pageReady) web.evaluateJavascript("toggleLines()", null)
-            },
             "توسيط موقعي" to {
                 if (pageReady) web.evaluateJavascript("centerMe()", null)
+            },
+            "نسخ إحداثياتي" to {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("loc", "$lat,$lon"))
+                Toast.makeText(this, "تنسخت الإحداثيات", Toast.LENGTH_SHORT).show()
             }
         )
 
@@ -431,7 +431,7 @@ class MainActivity : Activity(), SensorEventListener {
 
         // مفتاح ألوان الخريطة بخط صغير
         root.addView(TextView(this).apply {
-            text = "🔴 أمريكي   🟠 أوروبي   🟢 روسي   🔵 صيني   🟡 هندي   🟣 ياباني   🟤 تصحيح   ⚪ مجهول"
+            text = "🔴 أمريكي 🟠 أوروبي 🟢 روسي 🔵 صيني 🟡 هندي 🟣 ياباني 🟤 تصحيح ⚪ مجهول"
             textSize = 12f
             setTextColor(Color.WHITE)
             gravity = android.view.Gravity.CENTER
@@ -456,6 +456,25 @@ class MainActivity : Activity(), SensorEventListener {
 
         listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(listBox)
+
+        // خانة التبرع للمطور
+        root.addView(TextView(this).apply {
+            text = "------------------------------\n💚 تبرع للمطور\nCCP: 6898349/12"
+            setTextColor(Color.YELLOW)
+            textSize = 17f
+            gravity = android.view.Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_RTL
+            setPadding(0, 30, 0, 10)
+        })
+        root.addView(Button(this).apply {
+            text = "نسخ رقم CCP"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("CCP", "6898349/12"))
+                Toast.makeText(this@MainActivity, "تنسخ الرقم", Toast.LENGTH_SHORT).show()
+            }
+        })
 
         setContentView(ScrollView(this).apply { addView(root) })
 
