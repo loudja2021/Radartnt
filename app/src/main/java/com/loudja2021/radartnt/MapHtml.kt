@@ -1,0 +1,115 @@
+package com.loudja2021.radartnt
+
+object MapHtml {
+
+    val HTML = """
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+      html,body,#map{height:100%;margin:0;background:#000}
+      .lbl{color:#fff;font-weight:bold;font-size:11px;text-shadow:1px 1px 2px #000;white-space:nowrap}
+      .lblBig{color:#ffff00;font-weight:bold;font-size:15px;text-shadow:1px 1px 2px #000;white-space:nowrap}
+    </style>
+    </head>
+    <body>
+    <div id="map"></div>
+    <script>
+      var map = L.map('map').setView([35, 8], 3);
+      L.control.scale({imperial:false}).addTo(map);
+
+      var satBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
+      var streetBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png');
+      var labels = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png');
+      satBase.addTo(map);
+      labels.addTo(map);
+      var isSat = true;
+
+      function toggleBase() {
+        if (isSat) {
+          map.removeLayer(satBase);
+          map.removeLayer(labels);
+          streetBase.addTo(map);
+        } else {
+          map.removeLayer(streetBase);
+          satBase.addTo(map);
+          labels.addTo(map);
+        }
+        isSat = !isSat;
+      }
+
+      var layer = L.layerGroup().addTo(map);
+      var centered = false;
+      var linesOn = true;
+      var selected = '';
+      var trails = {};
+      var lastArr = [], lastLa = 0, lastLo = 0;
+
+      function toggleLines() { linesOn = !linesOn; draw(); }
+      function highlight(label) { selected = label; draw(); }
+      function clearTrails() { trails = {}; draw(); }
+      function centerMe() { if (lastLa !== 0 || lastLo !== 0) map.setView([lastLa, lastLo], 5); }
+
+      function dot(color, label) {
+        var big = (label === selected);
+        var size = big ? 16 : 8;
+        var cls = big ? 'lblBig' : 'lbl';
+        return L.divIcon({
+          className: '',
+          iconSize: [70, 20],
+          iconAnchor: [5, 5],
+          html: '<span style="display:inline-block;width:' + size + 'px;height:' + size +
+                'px;border-radius:50%;background:' + color +
+                ';border:1px solid #fff"></span> <span class="' + cls + '">' + label + '</span>'
+        });
+      }
+
+      function draw() {
+        layer.clearLayers();
+
+        // خط القبلة نحو الكعبة
+        L.polyline([[lastLa, lastLo], [21.4225, 39.8262]],
+          {color: '#ffd700', weight: 2, opacity: 0.8, dashArray: '6,6'}).addTo(layer);
+        L.marker([21.4225, 39.8262], {icon: dot('#ffd700', 'الكعبة')}).addTo(layer);
+
+        // موقعي
+        L.marker([lastLa, lastLo], {icon: dot('#2266ff', 'أنا')}).addTo(layer);
+        L.circle([lastLa, lastLo], {radius: 50000, color: '#2266ff', weight: 1, fillOpacity: 0.1}).addTo(layer);
+
+        for (var k = 0; k < lastArr.length; k++) {
+          var a = lastArr[k];
+          if (trails[a[3]] && trails[a[3]].length > 1) {
+            L.polyline(trails[a[3]], {color: a[2], weight: 2, opacity: 0.8}).addTo(layer);
+          }
+          L.marker([a[0], a[1]], {icon: dot(a[2], a[3])}).addTo(layer);
+          if (linesOn) {
+            L.polyline([[lastLa, lastLo], [a[0], a[1]]],
+              {color: a[2], weight: 1, opacity: 0.5}).addTo(layer);
+          }
+        }
+      }
+
+      function setSats(arr, la, lo) {
+        for (var k = 0; k < arr.length; k++) {
+          var a = arr[k];
+          if (!trails[a[3]]) trails[a[3]] = [];
+          trails[a[3]].push([a[0], a[1]]);
+          if (trails[a[3]].length > 60) trails[a[3]].shift();
+        }
+        lastArr = arr;
+        lastLa = la;
+        lastLo = lo;
+        draw();
+        if (!centered) {
+          map.setView([la, lo], 3);
+          centered = true;
+        }
+      }
+    </script>
+    </body>
+    </html>
+    """.trimIndent()
+}
