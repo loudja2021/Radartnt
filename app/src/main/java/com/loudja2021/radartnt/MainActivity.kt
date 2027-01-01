@@ -181,7 +181,7 @@ class MainActivity : Activity(), SensorEventListener {
                 if (sortMode == 0 && type != lastGroup) {
                     lastGroup = type
                     listBox.addView(TextView(this@MainActivity).apply {
-                        text = "=== ${SatInfo.name(type)} : ${counts[type] ?: 0} ==="
+                        text = "=== ${SatInfo.emoji(type)} ${SatInfo.name(type)} : ${counts[type] ?: 0} ==="
                         setTextColor(Color.YELLOW)
                         textSize = 17f
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -190,9 +190,9 @@ class MainActivity : Activity(), SensorEventListener {
                     })
                 }
 
-                if ((lat != 0.0 || lon != 0.0) && el > 0f) {
+                if ((lat != 0.0 || lon != 0.0) && el > -5f) {
                     val sub = Geo.subPoint(
-                        lat, lon, el, s.getAzimuthDegrees(i),
+                        lat, lon, maxOf(el, 0f), s.getAzimuthDegrees(i),
                         SatInfo.altitudeKm(type)
                     )
                     jsItems.add(
@@ -209,7 +209,7 @@ class MainActivity : Activity(), SensorEventListener {
                     "التردد: مجهول، لا يمكن التعرف عليها\n"
                 } else ""
 
-                val txt = "${SatInfo.name(type)} رقم ${s.getSvid(i)}\n" +
+                val txt = "${SatInfo.emoji(type)} ${SatInfo.name(type)} رقم ${s.getSvid(i)}\n" +
                         "الإشارة: ${s.getCn0DbHz(i).toInt()} (${SatInfo.quality(s.getCn0DbHz(i))})\n" +
                         "الارتفاع: ${el.toInt()} درجة | الاتجاه: ${s.getAzimuthDegrees(i).toInt()} (${SatInfo.dirName(s.getAzimuthDegrees(i))})\n" +
                         guess +
@@ -251,7 +251,7 @@ class MainActivity : Activity(), SensorEventListener {
                     else if (type == 0) "التردد: مجهول، لا يمكن التعرف عليها\n"
                     else ""
                     listBox.addView(TextView(this@MainActivity).apply {
-                        text = "${SatInfo.name(type)} رقم $svid\n" +
+                        text = "${SatInfo.emoji(type)} ${SatInfo.name(type)} رقم $svid\n" +
                                 "الإشارة: ${sig[0].toInt()} (${SatInfo.quality(sig[0].toFloat())})\n" +
                                 "الارتفاع والاتجاه: مجهولان\n" + guess
                         setTextColor(Color.rgb(255, 165, 0))
@@ -262,9 +262,8 @@ class MainActivity : Activity(), SensorEventListener {
                     })
                 }
             }
-
-            fun cnt(t: Int, label: String) =
-                "$label: ${counts[t] ?: 0} (مستعمل ${usedCounts[t] ?: 0})"
+                        fun cnt(t: Int, label: String) =
+                "${SatInfo.emoji(t)} $label: ${counts[t] ?: 0} (مستعمل ${usedCounts[t] ?: 0})"
 
             val timeTxt = if (locTime > 0)
                 SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(locTime)) else "؟"
@@ -284,14 +283,14 @@ class MainActivity : Activity(), SensorEventListener {
                 }.sumOf { it.value }
 
             out.text = "الإشارات المستقبلة: ${received.size + extraKeys.size} المستعملة: $used قياس فقط: ${extraKeys.size}\n" +
-                    cnt(GnssStatus.CONSTELLATION_GPS, "🔴 الأمريكي GPS") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_GALILEO, "🟠 الأوروبي Galileo") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_GLONASS, "🟢 الروسي GLONASS") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_BEIDOU, "🔵 الصيني BeiDou") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_IRNSS, "🟡 الهندي NavIC") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_QZSS, "🟣 الياباني QZSS") + "\n" +
-                    cnt(GnssStatus.CONSTELLATION_SBAS, "🟤 تصحيح SBAS") + "\n" +
-                    "مجهولة: $otherCount\n" +
+                    cnt(GnssStatus.CONSTELLATION_GPS, "الأمريكي GPS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_GALILEO, "الأوروبي Galileo") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_GLONASS, "الروسي GLONASS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_BEIDOU, "الصيني BeiDou") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_IRNSS, "الهندي NavIC") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_QZSS, "الياباني QZSS") + "\n" +
+                    cnt(GnssStatus.CONSTELLATION_SBAS, "تصحيح SBAS") + "\n" +
+                    "⚪ مجهولة: $otherCount\n" +
                     "متوسط الإشارة: ${f(avgCn0.toDouble(), 1)} | أقوى إشارة: ${maxCn0.toInt()}\n" +
                     "خط العرض: ${f(lat, 6)}\nخط الطول: ${f(lon, 6)}\n" +
                     "بالدرجات والدقائق: ${Geo.dms(lat, lon)}\n" +
