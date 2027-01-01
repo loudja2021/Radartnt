@@ -21,24 +21,14 @@ object MapHtml {
       var map = L.map('map').setView([35, 8], 3);
       L.control.scale({imperial:false}).addTo(map);
 
+      // خريطة قمر صناعي دائما
       var satBase = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
-      var streetBase = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png');
       var labels = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}');
       satBase.addTo(map);
       labels.addTo(map);
-      var isSat = true;
 
       function toggleBase() {
-        if (isSat) {
-          map.removeLayer(satBase);
-          map.removeLayer(labels);
-          streetBase.addTo(map);
-        } else {
-          map.removeLayer(streetBase);
-          satBase.addTo(map);
-          labels.addTo(map);
-        }
-        isSat = !isSat;
+        // تبقى خريطة قمر صناعي دائما
       }
 
       var layer = L.layerGroup().addTo(map);
@@ -75,9 +65,17 @@ object MapHtml {
           {color: '#ffd700', weight: 2, opacity: 0.8, dashArray: '6,6'}).addTo(layer);
         L.marker([21.4225, 39.8262], {icon: dot('#ffd700', 'الكعبة')}).addTo(layer);
 
-        // موقعي
-        L.marker([lastLa, lastLo], {icon: dot('#2266ff', 'أنا')}).addTo(layer);
-        L.circle([lastLa, lastLo], {radius: 50000, color: '#2266ff', weight: 1, fillOpacity: 0.1}).addTo(layer);
+        // موقعي كيما Google Maps
+        L.circle([lastLa, lastLo], {radius: 50000, color: '#4285f4', weight: 1,
+          fillColor: '#4285f4', fillOpacity: 0.15}).addTo(layer);
+        L.marker([lastLa, lastLo], {icon: L.divIcon({
+          className: '',
+          iconSize: [70, 20],
+          iconAnchor: [9, 9],
+          html: '<span style="display:inline-block;width:16px;height:16px;border-radius:50%;' +
+                'background:#4285f4;border:3px solid #fff;box-shadow:0 0 4px #000"></span> ' +
+                '<span class="lbl">أنا</span>'
+        })}).addTo(layer);
 
         for (var k = 0; k < lastArr.length; k++) {
           var a = lastArr[k];
