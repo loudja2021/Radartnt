@@ -13,10 +13,14 @@ object MapHtml {
       html,body,#map{height:100%;margin:0;background:#000}
       .lbl{color:#fff;font-weight:bold;font-size:11px;text-shadow:1px 1px 2px #000;white-space:nowrap}
       .lblBig{color:#ffff00;font-weight:bold;font-size:15px;text-shadow:1px 1px 2px #000;white-space:nowrap}
+      #panel{position:absolute;top:8px;right:8px;z-index:1000;background:rgba(0,0,0,0.65);
+        color:#fff;font-size:12px;padding:6px 10px;border-radius:8px;direction:rtl;
+        font-family:sans-serif;line-height:1.7}
     </style>
     </head>
     <body>
     <div id="map"></div>
+    <div id="panel">جارٍ البحث عن إشارة...</div>
     <script>
       var map = L.map('map').setView([35, 8], 3);
       L.control.scale({imperial:false}).addTo(map);
@@ -57,8 +61,22 @@ object MapHtml {
         });
       }
 
+      // لوحة المعلومات: تعد غير المستقبلة فعلا
+      function updatePanel() {
+        var c = {G:0, E:0, R:0, C:0, I:0, J:0, S:0, '?':0};
+        for (var k = 0; k < lastArr.length; k++) {
+          var ch = lastArr[k][3].charAt(0);
+          if (c.hasOwnProperty(ch)) c[ch]++; else c['?']++;
+        }
+        document.getElementById('panel').innerHTML =
+          'المستقبلة: ' + lastArr.length + '<br>' +
+          '🔴 ' + c.G + '  🟠 ' + c.E + '  🟢 ' + c.R + '  🔵 ' + c.C + '<br>' +
+          '🟡 ' + c.I + '  🟣 ' + c.J + '  🟤 ' + c.S + '  ⚪ ' + c['?'];
+      }
+
       function draw() {
         layer.clearLayers();
+        updatePanel();
 
         // خط القبلة نحو الكعبة
         L.polyline([[lastLa, lastLo], [21.4225, 39.8262]],
@@ -91,6 +109,12 @@ object MapHtml {
       }
 
       function setSats(arr, la, lo) {
+        // اللي ضاعت إشارتهم يتمسح أثرهم
+        var present = {};
+        for (var k = 0; k < arr.length; k++) present[arr[k][3]] = true;
+        for (var key in trails) {
+          if (!present[key]) delete trails[key];
+        }
         for (var k = 0; k < arr.length; k++) {
           var a = arr[k];
           if (!trails[a[3]]) trails[a[3]] = [];
